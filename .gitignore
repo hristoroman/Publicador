@@ -1,0 +1,52 @@
+# ---- Private data: NEVER commit ----
+# Everything Publicador stores at runtime lives in publicador/data/:
+#   conexiones.json  -> OAuth tokens and client secrets for every social network
+#   ajustes.json     -> PIN hash and Flask session secret key
+#   publicador.db    -> post history (titles, schedules, URLs)
+#   videos/          -> uploaded video files
+publicador/data/
+data/
+*.db
+*.sqlite
+*.sqlite3
+conexiones.json
+ajustes.json
+*.tmp
+
+# Secrets in any form
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+client_secret*.json
+credentials*.json
+token*.json
+cookies*.txt
+
+# Media (keep videos out of the repository)
+*.mp4
+*.mov
+*.m4v
+*.webm
+*.avi
+*.mkv
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Editors / OS
+.vscode/
+.idea/
+.claude/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Local working notes (Spanish duplicate of privacidad.html)
+politica-de-privacidad.md

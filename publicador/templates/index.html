@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Publicador</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Publicador</h1>
+    <span class="mode" id="mode"></span>
+    <button class="ghost conn-btn" id="openConn">Conexiones</button>
+  </header>
+
+  <dialog id="connDialog">
+    <div class="dlg-head">
+      <h2>Conexiones</h2>
+      <button class="ghost" id="closeConn">Cerrar</button>
+    </div>
+    <div id="connBody"></div>
+  </dialog>
+
+  <dialog id="driveDialog">
+    <div class="dlg-head">
+      <h2>Google Drive</h2>
+      <button class="ghost" id="closeDrive">Cerrar</button>
+    </div>
+    <nav class="crumbs" id="driveCrumbs"></nav>
+    <ul class="drive-list" id="driveList"></ul>
+    <p class="msg" id="driveMsg"></p>
+    <button type="button" id="driveUse" disabled>Usar esta carpeta</button>
+  </dialog>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" data-tab="single">Publicar un vídeo</button>
+    <button class="tab" role="tab" data-tab="bulk">Subida masiva</button>
+  </nav>
+
+  <main class="layout" id="view-single">
+    <section class="card">
+      <h2>Nueva publicación</h2>
+      <form id="form" novalidate>
+        <label class="drop" id="drop">
+          <input type="file" id="video" accept="video/*" hidden>
+          <div class="drop-text" id="dropText">
+            <strong>Arrastra tu vídeo aquí</strong>
+            <span>o haz clic para elegirlo</span>
+          </div>
+          <video id="preview" muted playsinline hidden></video>
+          <span class="file-name" id="fileName"></span>
+        </label>
+
+        <label class="field">
+          <span>Título <small>(YouTube y nombre interno)</small></span>
+          <input id="title" maxlength="100" autocomplete="off">
+          <small class="counter" id="titleCount">0/100</small>
+        </label>
+
+        <label class="field">
+          <span>Descripción</span>
+          <textarea id="description" rows="5"></textarea>
+        </label>
+
+        <label class="field">
+          <span>Hashtags</span>
+          <input id="hashtags" placeholder="#odontologia #sonrisa" autocomplete="off">
+        </label>
+
+        <fieldset>
+          <legend>Publicar en</legend>
+          <div class="platforms" id="platforms"></div>
+        </fieldset>
+
+        <fieldset class="tt-box" id="ttBox" hidden></fieldset>
+
+        <fieldset>
+          <legend>Cuándo</legend>
+          <div class="when">
+            <label class="radio"><input type="radio" name="when" value="now" checked> Ahora</label>
+            <label class="radio"><input type="radio" name="when" value="later"> Programar</label>
+            <input type="datetime-local" id="scheduledAt" hidden>
+          </div>
+        </fieldset>
+
+        <button type="submit" id="submit">Publicar</button>
+        <div class="progress" id="progress" hidden><div id="progressBar"></div></div>
+        <p class="msg" id="msg" role="status"></p>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Historial</h2>
+      <div id="history" class="history"></div>
+    </section>
+  </main>
+
+  <main class="bulk" id="view-bulk" hidden>
+    <section class="card">
+      <h2>Subida masiva</h2>
+      <div class="bulk-steps">
+        <div class="step">
+          <h3><span class="num">1</span> Destino</h3>
+          <div class="platforms" id="bulkPlatforms"></div>
+          <fieldset class="tt-box" id="ttBulkBox" hidden></fieldset>
+        </div>
+        <div class="step">
+          <h3><span class="num">2</span> Vídeos</h3>
+          <label class="drop small" id="bulkDrop">
+            <input type="file" id="bulkVideos" accept="video/*" multiple hidden>
+            <div class="drop-text"><strong id="bulkVideosText">Arrastra aquí todos los vídeos</strong><span>o haz clic para elegirlos</span></div>
+          </label>
+          <button type="button" class="ghost drive-btn" id="openDrive" hidden>📁 Elegir carpeta de Google Drive</button>
+        </div>
+        <div class="step">
+          <h3><span class="num">3</span> Hoja con los textos <small>(opcional)</small></h3>
+          <label class="field">
+            <span>Enlace de tu Google Sheet</span>
+            <input id="sheetUrl" type="url" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off">
+            <small class="hint">Compártelo como «Cualquier persona con el enlace» (Lector). Se lee de nuevo cada vez que pulsas «Preparar tabla».</small>
+          </label>
+          <small class="hint or">— o sube un archivo —</small>
+          <label class="drop small" id="sheetDrop">
+            <input type="file" id="bulkSheet" accept=".xlsx,.xlsm,.csv" hidden>
+            <div class="drop-text"><strong id="sheetText">Arrastra aquí tu Excel o CSV</strong><span>Google Sheets: Archivo → Descargar → .xlsx</span></div>
+          </label>
+          <a href="/plantilla.xlsx" class="small-link">Descargar plantilla de ejemplo</a>
+        </div>
+        <div class="step">
+          <h3><span class="num">4</span> Horario automático</h3>
+          <label class="field"><span>Empezar el</span><input type="date" id="bulkStart"></label>
+          <label class="field"><span>Horas de cada día</span><input id="bulkTimes" value="08:00, 10:00, 12:00, 14:00, 16:00, 18:00, 20:00, 22:00" autocomplete="off"></label>
+          <label class="radio"><input type="checkbox" id="bulkSkipTaken" checked> Saltar horas ya ocupadas</label>
+          <small class="hint">Solo para los vídeos sin fecha en la hoja.</small>
+        </div>
+      </div>
+      <button type="button" id="bulkPrepare">Preparar tabla</button>
+      <p class="msg" id="bulkMsg"></p>
+      <ul class="warnings" id="bulkWarnings"></ul>
+    </section>
+
+    <section class="card" id="bulkTableCard" hidden>
+      <div class="table-head">
+        <h2>Revisa antes de programar</h2>
+        <span class="summary" id="bulkSummary"></span>
+      </div>
+      <p class="hint table-hint">Desmarca la casilla de un vídeo para quitarlo de este lote.</p>
+      <button type="button" class="ghost only-dated" id="bulkOnlyDated" hidden></button>
+      <div class="table-wrap">
+        <table class="bulk-table">
+          <thead><tr><th><label title="Marcar o quitar todos"><input type="checkbox" id="bulkAll" checked> #</label></th><th>Vídeo</th><th>Título</th><th>Descripción</th><th>Hashtags</th><th>Fecha y hora</th><th>Estado</th></tr></thead>
+          <tbody id="bulkRows"></tbody>
+        </table>
+      </div>
+      <div class="bulk-actions">
+        <button type="button" id="bulkSend">Programar todo</button>
+        <div class="progress" id="bulkProgress" hidden><div id="bulkProgressBar"></div></div>
+      </div>
+      <p class="msg" id="bulkSendMsg"></p>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
