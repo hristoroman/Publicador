@@ -74,6 +74,18 @@
 
         <fieldset class="tt-box" id="ttBox" hidden></fieldset>
 
+        <fieldset class="tt-box" id="thumbBox" hidden>
+          <legend>Miniatura de YouTube <small>(opcional)</small></legend>
+          <label class="drop thumb-drop" id="thumbDrop">
+            <input type="file" id="thumbInput" accept="image/jpeg,image/png" hidden>
+            <div class="drop-text" id="thumbText"><strong>Arrastra aquí la miniatura</strong><span>JPG o PNG · máx. 2 MB · ideal 1280×720</span></div>
+            <img id="thumbPreview" alt="" hidden>
+            <span class="file-name" id="thumbName"></span>
+          </label>
+          <button type="button" class="ghost" id="thumbRemove" hidden>Quitar miniatura</button>
+          <p class="hint">Solo para vídeos largos: en los Shorts YouTube no usa la miniatura enviada desde la app. Tu canal debe estar verificado con tu teléfono.</p>
+        </fieldset>
+
         <fieldset>
           <legend>Cuándo</legend>
           <div class="when">
@@ -107,9 +119,10 @@
         <div class="step">
           <h3><span class="num">2</span> Vídeos</h3>
           <label class="drop small" id="bulkDrop">
-            <input type="file" id="bulkVideos" accept="video/*" multiple hidden>
+            <input type="file" id="bulkVideos" accept="video/*,image/jpeg,image/png" multiple hidden>
             <div class="drop-text"><strong id="bulkVideosText">Arrastra aquí todos los vídeos</strong><span>o haz clic para elegirlos</span></div>
           </label>
+          <small class="hint">Miniaturas de YouTube (opcional): añade junto a los vídeos imágenes JPG o PNG con el mismo nombre (<code>receta.jpg</code> para <code>receta.mp4</code>), o indícalas en la columna «miniatura» de la hoja.</small>
           <button type="button" class="ghost drive-btn" id="openDrive" hidden>📁 Elegir carpeta de Google Drive</button>
         </div>
         <div class="step">
@@ -148,7 +161,7 @@
       <button type="button" class="ghost only-dated" id="bulkOnlyDated" hidden></button>
       <div class="table-wrap">
         <table class="bulk-table">
-          <thead><tr><th><label title="Marcar o quitar todos"><input type="checkbox" id="bulkAll" checked> #</label></th><th>Vídeo</th><th>Título</th><th>Descripción</th><th>Hashtags</th><th>Fecha y hora</th><th>Estado</th></tr></thead>
+          <thead><tr><th><label title="Marcar o quitar todos"><input type="checkbox" id="bulkAll" checked> #</label></th><th>Vídeo</th><th>Miniatura</th><th>Título</th><th>Descripción</th><th>Hashtags</th><th>Fecha y hora</th><th>Estado</th></tr></thead>
           <tbody id="bulkRows"></tbody>
         </table>
       </div>

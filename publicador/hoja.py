@@ -1,7 +1,7 @@
 """Lee la hoja de la subida masiva (Excel .xlsx o .csv, p. ej. exportada de Google Sheets).
 
 Columnas reconocidas (el orden da igual, mayúsculas y tildes también):
-  archivo | titulo | descripcion | hashtags | fecha | hora
+  archivo | titulo | descripcion | hashtags | fecha | hora | miniatura
 Solo «titulo» es obligatoria. Si no hay «archivo», las filas se emparejan con los
 vídeos por orden alfabético de nombre.
 """
@@ -18,8 +18,9 @@ COLUMNS = {
     "hashtags": ["hashtags", "hashtag", "etiquetas", "tags"],
     "fecha": ["fecha", "date", "dia", "fecha de publicacion"],
     "hora": ["hora", "time", "hora de publicacion"],
+    "miniatura": ["miniatura", "thumbnail", "portada", "imagen"],
 }
-HEADERS = ["archivo", "titulo", "descripcion", "hashtags", "fecha", "hora"]
+HEADERS = ["archivo", "titulo", "descripcion", "hashtags", "fecha", "hora", "miniatura"]
 
 
 def _norm(text):
@@ -91,7 +92,7 @@ def _rows_from_csv(data):
 
 
 def read(filename, data):
-    """Devuelve (filas, avisos). Cada fila: dict con las 6 columnas como texto
+    """Devuelve (filas, avisos). Cada fila: dict con las 7 columnas como texto
     (fecha 'AAAA-MM-DD' y hora 'HH:MM' normalizadas, o '' si faltan)."""
     name = filename.lower()
     if name.endswith((".xlsx", ".xlsm")):
@@ -119,7 +120,7 @@ def read(filename, data):
     for n, r in enumerate(raw[1:], start=2):
         get = lambda k: r[index[k]] if k in index and index[k] < len(r) else ""
         row = {k: ("" if isinstance(get(k), (datetime, date, time)) else str(get(k)).strip())
-               for k in ("archivo", "titulo", "descripcion", "hashtags")}
+               for k in ("archivo", "titulo", "descripcion", "hashtags", "miniatura")}
         row["fila"] = n
         try:
             row["fecha"] = _parse_date(get("fecha"))
@@ -180,16 +181,16 @@ def template_xlsx():
     tomorrow = date.today() + timedelta(days=1)
     examples = [
         ["short01.mp4", "¿Duele la cirugía laparoscópica?", "Te explico en 30 segundos qué sentirás después de la operación.",
-         "#cirugia #laparoscopia #salud", tomorrow.strftime("%d/%m/%Y"), "08:00"],
+         "#cirugia #laparoscopia #salud", tomorrow.strftime("%d/%m/%Y"), "08:00", ""],
         ["short02.mp4", "3 señales de que tu vesícula está fallando", "Si notas esto después de comer, consulta a tu médico.",
-         "#vesicula #salud #medicina", "", ""],
+         "#vesicula #salud #medicina", "", "", "portada-vesicula.jpg"],
     ]
     for e in examples:
         ws.append(e)
     for cell in ws[1]:
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="2F5BEA")
-    for col, width in zip("ABCDEF", (18, 45, 70, 35, 13, 9)):
+    for col, width in zip("ABCDEFG", (18, 45, 70, 35, 13, 9, 22)):
         ws.column_dimensions[col].width = width
     for row in ws.iter_rows(min_row=2):
         for cell in row:
@@ -202,6 +203,8 @@ def template_xlsx():
         "titulo: máximo 100 caracteres (límite de YouTube).",
         "descripcion y hashtags: se juntan en la descripción del vídeo.",
         "fecha (25/11/2026) y hora (08:00): opcionales. Si las dejas vacías, el Publicador reparte los vídeos en tus horarios automáticos.",
+        "miniatura (solo YouTube, opcional): nombre de la imagen JPG o PNG (máx. 2 MB) que añadas junto a los vídeos. "
+        "Si la dejas vacía, se usa la imagen que se llame igual que el vídeo (short01.jpg para short01.mp4).",
         "En Google Sheets: Archivo → Descargar → Microsoft Excel (.xlsx).",
     ]:
         notes.append([line])

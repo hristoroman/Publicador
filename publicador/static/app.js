@@ -49,6 +49,7 @@ async function loadPlatforms() {
     : `${platforms.length - simulated} de ${platforms.length} redes conectadas`;
   $("mode").hidden = simulated === 0;
   updateCounters();
+  updateThumbBox();
   ttInfo = null;  // la cuenta conectada pudo cambiar
   renderTT("single"); renderTT("bulk");
 }
@@ -78,6 +79,7 @@ function updateCounters() {
 $("platforms").addEventListener("change", () => {
   store.set("destinos", [...document.querySelectorAll("input[name=platforms]:checked")].map((i) => i.value));
   updateCounters();
+  updateThumbBox();
   renderTT("single");
 });
 
@@ -260,6 +262,37 @@ $("preview").addEventListener("loadedmetadata", () => updateTT("single"));
 $("preview").addEventListener("mouseenter", (e) => e.target.play());
 $("preview").addEventListener("mouseleave", (e) => e.target.pause());
 
+// ---------- Miniatura de YouTube ----------
+const THUMB_MAX = 2 * 1024 * 1024;  // límite de YouTube
+const isImage = (f) => /^image\/(jpeg|png)$/.test(f.type) || /\.(jpe?g|png)$/i.test(f.name);
+const ytSelected = (name) => [...document.querySelectorAll(`input[name=${name}]:checked`)].some((i) => i.value.split("|")[0] === "youtube");
+let thumbFile = null;
+
+function updateThumbBox() { $("thumbBox").hidden = !ytSelected("platforms"); }
+
+function setThumb(file) {
+  if (file && !isImage(file)) return showMsg("La miniatura debe ser una imagen JPG o PNG.", "err");
+  if (file && file.size > THUMB_MAX) {
+    return showMsg(`La miniatura pesa ${(file.size / 1048576).toFixed(1)} MB; YouTube admite como máximo 2 MB.`, "err");
+  }
+  thumbFile = file || null;
+  const img = $("thumbPreview");
+  if (img.src) URL.revokeObjectURL(img.src);
+  if (thumbFile) img.src = URL.createObjectURL(thumbFile); else img.removeAttribute("src");
+  img.hidden = !thumbFile;
+  $("thumbText").hidden = !!thumbFile;
+  $("thumbRemove").hidden = !thumbFile;
+  $("thumbName").textContent = thumbFile ? `${thumbFile.name} · ${(thumbFile.size / 1048576).toFixed(2)} MB` : "";
+  if (!thumbFile) $("thumbInput").value = "";
+  else if ($("msg").textContent.startsWith("La miniatura")) showMsg("");
+}
+$("thumbInput").addEventListener("change", (e) => setThumb(e.target.files[0]));
+const thumbDrop = $("thumbDrop");
+["dragenter", "dragover"].forEach((ev) => thumbDrop.addEventListener(ev, (e) => { e.preventDefault(); thumbDrop.classList.add("over"); }));
+["dragleave", "drop"].forEach((ev) => thumbDrop.addEventListener(ev, (e) => { e.preventDefault(); thumbDrop.classList.remove("over"); }));
+thumbDrop.addEventListener("drop", (e) => setThumb(e.dataTransfer.files[0]));
+$("thumbRemove").addEventListener("click", () => setThumb(null));
+
 // ---------- Programar ----------
 document.querySelectorAll("input[name=when]").forEach((r) => r.addEventListener("change", () => {
   const later = document.querySelector("input[name=when]:checked").value === "later";
@@ -299,6 +332,7 @@ $("form").addEventListener("submit", (e) => {
   selected.forEach((p) => fd.append("platforms", p));
   if (later) fd.append("scheduled_at", $("scheduledAt").value);
   fd.append("opciones", JSON.stringify(tt.opciones));
+  if (thumbFile && ytSelected("platforms")) fd.append("thumbnail", thumbFile);
 
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/publicaciones");
@@ -337,6 +371,7 @@ function resetForm() {
   $("dropText").hidden = false;
   $("fileName").textContent = "";
   ["title", "description", "hashtags"].forEach((id) => ($(id).value = ""));
+  setThumb(null);
   updateCounters();
   renderTT("single");  // la privacidad de TikTok se elige de nuevo en cada vídeo
 }
@@ -671,6 +706,7 @@ showTab(store.get("pestana", "single"));
 
 // ---------- Subida masiva ----------
 let bulkVideos = [];
+let bulkThumbs = [];  // imágenes para las miniaturas de YouTube (archivos o {name, size, drivePath})
 let bulkSheetFile = null;
 let bulkRows = [];
 let bulkSending = false;
@@ -693,7 +729,11 @@ function wireDrop(zone, input, onFiles) {
 }
 
 wireDrop($("bulkDrop"), $("bulkVideos"), (files) => {
-  setBulkVideos(files.filter((f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(f.name)));
+  const videos = files.filter((f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(f.name));
+  const images = files.filter(isImage);
+  // Puedes añadir las miniaturas después de los vídeos: si solo sueltas imágenes, los vídeos se mantienen.
+  if (videos.length) setBulkVideos(videos, "", images);
+  else if (images.length) setBulkVideos(bulkVideos, bulkVideosLabel, images);
 });
 wireDrop($("sheetDrop"), $("bulkSheet"), (files) => {
   bulkSheetFile = files.find((f) => /\.(xlsx|xlsm|csv)$/i.test(f.name)) || null;
@@ -720,12 +760,17 @@ $("bulkTimes").addEventListener("change", () => store.set("horasMasiva", $("bulk
 let drivePath = "";
 let driveListing = null;
 
-function setBulkVideos(list, label) {
+let bulkVideosLabel = "";
+function setBulkVideos(list, label, thumbs = []) {
   bulkVideos = list.sort(naturalSort);
+  bulkVideosLabel = label || "";
+  bulkThumbs.forEach((t) => t.url && URL.revokeObjectURL(t.url));
+  bulkThumbs = thumbs.map((f) => { if (f instanceof File) f.url = URL.createObjectURL(f); return f; });
   const mb = bulkVideos.reduce((s, f) => s + (f.size || 0), 0) / 1048576;
+  const extra = bulkThumbs.length ? ` · ${bulkThumbs.length} ${bulkThumbs.length === 1 ? "miniatura" : "miniaturas"}` : "";
   $("bulkVideosText").textContent = bulkVideos.length
-    ? `${label ? label + " · " : ""}${bulkVideos.length} vídeos · ${mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb.toFixed(0) + " MB"}`
-    : "Arrastra aquí todos los vídeos";
+    ? `${label ? label + " · " : ""}${bulkVideos.length} vídeos · ${mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb.toFixed(0) + " MB"}${extra}`
+    : bulkThumbs.length ? `${bulkThumbs.length} miniaturas · faltan los vídeos` : "Arrastra aquí todos los vídeos";
 }
 
 async function openDriveFolder(path) {
@@ -742,24 +787,34 @@ async function openDriveFolder(path) {
   const parts = drivePath ? drivePath.split("/") : [];
   $("driveCrumbs").innerHTML = `<button data-go="">Drive</button>` + parts.map((p, i) =>
     `<span>›</span><button data-go="${esc(parts.slice(0, i + 1).join("/"))}">${esc(p)}</button>`).join("");
+  // Las imágenes que se llaman igual que un vídeo vienen marcadas.
+  const videoNames = new Set(data.videos.map((v) => baseName(v.name)));
   $("driveList").innerHTML =
     data.folders.map((f) => `<li><button data-go="${esc((drivePath ? drivePath + "/" : "") + f)}">📁 ${esc(f)}</button></li>`).join("") +
     (data.videos.length > 1
       ? `<li><label class="vid pick all"><input type="checkbox" id="driveAll" checked> <strong>Todos (${data.videos.length})</strong></label></li>` : "") +
-    data.videos.map((v, i) => `<li><label class="vid pick"><input type="checkbox" data-v="${i}" checked> 🎬 ${esc(v.name)}</label></li>`).join("") ||
+    data.videos.map((v, i) => `<li><label class="vid pick"><input type="checkbox" data-v="${i}" checked> 🎬 ${esc(v.name)}</label></li>`).join("") +
+    (data.images.length
+      ? `<li class="vid sub">Miniaturas de YouTube <small>(marca las que quieras usar)</small></li>` +
+        data.images.map((m, i) => `<li><label class="vid pick"><input type="checkbox" data-img="${i}" ${videoNames.has(baseName(m.name)) ? "checked" : ""}>
+          <img class="drive-thumb" loading="lazy" src="/api/drive/imagen?path=${encodeURIComponent(`${drivePath}/${m.name}`)}" alt=""> ${esc(m.name)}</label></li>`).join("")
+      : "") ||
     `<li class="vid">Carpeta vacía</li>`;
   $("driveMsg").textContent = "";
   updateDriveUse();
 }
 
 const driveChecked = () => [...document.querySelectorAll("#driveList input[data-v]:checked")].map((c) => driveListing.videos[+c.dataset.v]);
+const driveCheckedImages = () => [...document.querySelectorAll("#driveList input[data-img]:checked")].map((c) => driveListing.images[+c.dataset.img]);
 
 function updateDriveUse() {
   const n = driveListing ? driveChecked().length : 0;
   const total = driveListing ? driveListing.videos.length : 0;
   $("driveUse").disabled = !n;
+  const m = driveListing ? driveCheckedImages().length : 0;
   $("driveUse").textContent = !total ? "No hay vídeos en esta carpeta"
-    : !n ? "Marca al menos un vídeo" : `Usar ${n} ${n === 1 ? "vídeo" : "vídeos"}`;
+    : !n ? "Marca al menos un vídeo"
+    : `Usar ${n} ${n === 1 ? "vídeo" : "vídeos"}${m ? ` y ${m} ${m === 1 ? "miniatura" : "miniaturas"}` : ""}`;
   const all = $("driveAll");
   if (all) { all.checked = n === total; all.indeterminate = n > 0 && n < total; }
 }
@@ -782,7 +837,8 @@ $("driveDialog").addEventListener("click", (e) => {
 });
 $("driveUse").addEventListener("click", () => {
   const folder = drivePath.split("/").at(-1) || "Drive";
-  setBulkVideos(driveChecked().map((v) => ({ name: v.name, size: v.size, drivePath: `${drivePath}/${v.name}` })), `📁 ${folder}`);
+  const fromDrive = (f) => ({ name: f.name, size: f.size, drivePath: `${drivePath}/${f.name}` });
+  setBulkVideos(driveChecked().map(fromDrive), `📁 ${folder}`, driveCheckedImages().map(fromDrive));
   $("bulkVideos").value = "";
   $("driveDialog").close();
 });
@@ -879,7 +935,7 @@ $("bulkPrepare").addEventListener("click", async () => {
     usedFiles.add(file);
     const fromSheet = !!(s.fecha && s.hora);
     rows.push({ file, title: s.titulo, description: s.descripcion, hashtags: s.hashtags, date: s.fecha, time: s.hora,
-                fromSheet, when: fromSheet ? `${s.fecha}T${s.hora}` : "" });
+                thumbName: s.miniatura || "", fromSheet, when: fromSheet ? `${s.fecha}T${s.hora}` : "" });
   });
   for (const f of bulkVideos) {
     if (usedFiles.has(f)) continue;
@@ -888,6 +944,36 @@ $("bulkPrepare").addEventListener("click", async () => {
                 date: "", time: "", fromSheet: false, when: "" });
   }
   rows.forEach((r) => { r.state = "listo"; r.error = ""; r.include = true; r.manual = false; });
+
+  // Miniaturas: la de la columna «miniatura» de la hoja o, si no, la imagen que se llama igual que el vídeo.
+  // Con un solo vídeo y una sola imagen van juntos aunque los nombres no coincidan.
+  // Después se puede cambiar a mano en la columna «Miniatura» de la tabla.
+  const thumbByName = new Map(bulkThumbs.map((t) => [baseName(t.name), t]));
+  const usedThumbs = new Set();
+  const onlyPair = rows.length === 1 && bulkThumbs.length === 1 && !rows[0].thumbName;
+  rows.forEach((r) => {
+    r.thumb = null;
+    const t = onlyPair ? bulkThumbs[0] : thumbByName.get(baseName(r.thumbName || r.file.name));
+    if (!t) {
+      if (r.thumbName) warnings.push(`«${r.file.name}»: no encuentro la miniatura «${r.thumbName}» entre los archivos que añadiste.`);
+      return;
+    }
+    usedThumbs.add(t);
+    if (t.size > THUMB_MAX) {
+      warnings.push(`La miniatura «${t.name}» pesa ${(t.size / 1048576).toFixed(2)} MB (YouTube admite 2 MB): «${r.file.name}» se sube sin ella.`);
+      return;
+    }
+    r.thumb = t;
+  });
+  if (bulkThumbs.length) {
+    if (!dests.some((d) => d.split("|")[0] === "youtube")) {
+      warnings.push("Añadiste miniaturas, pero no elegiste ningún canal de YouTube: solo YouTube las usa.");
+    }
+    const unused = bulkThumbs.filter((t) => !usedThumbs.has(t));
+    if (unused.length && bulkVideos.length) {
+      warnings.push(`${unused.length === 1 ? "Esta imagen no se llama" : "Estas imágenes no se llaman"} igual que ningún vídeo: ${unused.map((t) => `«${t.name}»`).join(", ")}. Puedes asignarlas en la columna «Miniatura» de la tabla.`);
+    }
+  }
 
   let taken = [];
   if ($("bulkSkipTaken").checked) {
@@ -955,6 +1041,15 @@ function renderBulkSummary() {
   else if (!bulkSending && $("bulkSendMsg").textContent.startsWith("Corrige")) $("bulkSendMsg").textContent = "";
 }
 
+const thumbSrc = (t) => t.url || (t.drivePath ? `/api/drive/imagen?path=${encodeURIComponent(t.drivePath)}` : "");
+
+function thumbCell(r, disabled) {
+  if (!bulkThumbs.length) return "—";
+  const options = bulkThumbs.map((t, i) => `<option value="${i}" ${r.thumb === t ? "selected" : ""} ${t.size > THUMB_MAX ? "disabled" : ""}>${esc(t.name)}${t.size > THUMB_MAX ? " (más de 2 MB)" : ""}</option>`);
+  return `${r.thumb ? `<img src="${esc(thumbSrc(r.thumb))}" alt="">` : ""}
+    <select data-thumb ${disabled}><option value="">— Sin miniatura —</option>${options.join("")}</select>`;
+}
+
 function renderBulkTable() {
   $("bulkRows").innerHTML = bulkRows.map((r, i) => {
     const [kind, text] = r.state !== "listo" ? [r.state === "error" ? "err" : "ok", r.state === "error" ? r.error : "En cola ✓"]
@@ -964,6 +1059,7 @@ function renderBulkTable() {
     return `<tr data-i="${i}" class="${kind === "err" ? "bad" : ""} ${r.state === "enviado" ? "done" : ""} ${!r.include ? "off" : ""}">
       <td class="c-inc"><label><input type="checkbox" data-inc ${r.include ? "checked" : ""} ${locked}> ${i + 1}</label></td>
       <td class="c-file">${esc(r.file.name)}<br><small>${(r.file.size / 1048576).toFixed(1)} MB</small></td>
+      <td class="c-thumb">${thumbCell(r, lockedFields)}</td>
       <td class="c-title"><input data-f="title" value="${esc(r.title)}" ${lockedFields}></td>
       <td class="c-desc"><textarea data-f="description" ${lockedFields}>${esc(r.description)}</textarea></td>
       <td class="c-tags"><input data-f="hashtags" value="${esc(r.hashtags)}" ${lockedFields}></td>
@@ -994,7 +1090,11 @@ function reflowAndRender() {
   renderBulkTable();
 }
 document.querySelector(".bulk-table").addEventListener("change", (e) => {
-  if (e.target.matches("[data-inc]")) {
+  if (e.target.matches("[data-thumb]")) {
+    const r = bulkRows[+e.target.closest("tr").dataset.i];
+    r.thumb = e.target.value === "" ? null : bulkThumbs[+e.target.value];
+    e.target.closest("td").innerHTML = thumbCell(r, "");
+  } else if (e.target.matches("[data-inc]")) {
     bulkRows[+e.target.closest("tr").dataset.i].include = e.target.checked;
     reflowAndRender();
   } else if (e.target.id === "bulkAll") {
@@ -1032,6 +1132,10 @@ $("bulkSend").addEventListener("click", async () => {
     dests.forEach((d) => fd.append("platforms", d));
     fd.append("scheduled_at", r.when);
     fd.append("opciones", JSON.stringify(tt.opciones));
+    if (r.thumb && dests.some((d) => d.split("|")[0] === "youtube")) {
+      if (r.thumb.drivePath) fd.append("drive_thumb", r.thumb.drivePath);
+      else fd.append("thumbnail", r.thumb);
+    }
     try {
       const res = await fetch("/api/publicaciones", { method: "POST", body: fd });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Error ${res.status}`);

@@ -24,6 +24,7 @@ AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com/youtube/v3"
 UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
+THUMBS = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
 SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
 
 
@@ -201,4 +202,23 @@ class YouTube(Publisher):
             notes.append("YouTube lo dejó PRIVADO (proyecto de Google sin auditar): hazlo público en YouTube Studio")
         elif schedule_at and not (video.get("status") or {}).get("publishAt"):
             notes.append("YouTube no aceptó la programación: quedó privado, prográmalo en YouTube Studio")
+        if post.get("thumb_path"):
+            # Si falla la miniatura, el vídeo ya está subido: se avisa en vez de dar error
+            # (un error haría que «Reintentar» subiera el vídeo dos veces).
+            try:
+                _set_thumbnail(token, video_id, post["thumb_path"])
+                notes.append("Miniatura puesta ✓")
+            except Exception as e:
+                notes.append(f"El vídeo se subió, pero la miniatura no: {e} Ponla a mano en YouTube Studio")
         return f"https://youtu.be/{video_id}"
+
+
+def _set_thumbnail(token, video_id, path):
+    mime = "image/png" if path.lower().endswith(".png") else "image/jpeg"
+    with open(path, "rb") as f:
+        r = requests.post(THUMBS, params={"videoId": video_id, "uploadType": "media"}, data=f,
+                          headers={"Authorization": f"Bearer {token}", "Content-Type": mime}, timeout=120)
+    if r.status_code == 403:
+        raise YouTubeError("YouTube no permite miniaturas personalizadas en este canal todavía "
+                           "(verifica el canal con tu teléfono en youtube.com/verify).")
+    _check(r)

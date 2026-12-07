@@ -65,17 +65,20 @@ def init():
         pcols = {r["name"] for r in c.execute("PRAGMA table_info(posts)")}
         if "opciones" not in pcols:  # ajustes por red (p. ej. privacidad de TikTok), en JSON
             c.execute("ALTER TABLE posts ADD COLUMN opciones TEXT")
+        if "thumb_file" not in pcols:  # miniatura para YouTube (imagen guardada junto a los vídeos)
+            c.execute("ALTER TABLE posts ADD COLUMN thumb_file TEXT")
         # Si la app se cerró a mitad de una subida, se vuelve a intentar.
         c.execute("UPDATE targets SET status='pendiente' WHERE status='publicando'")
 
 
-def create_post(title, description, hashtags, video_file, original_name, scheduled_at, destinations, opciones=None):
+def create_post(title, description, hashtags, video_file, original_name, scheduled_at, destinations, opciones=None,
+                thumb_file=None):
     """destinations: lista de (red, cuenta) — cuenta puede ser None. opciones: texto JSON o None."""
     with tx() as c:
         cur = c.execute(
-            "INSERT INTO posts (title, description, hashtags, video_file, original_name, scheduled_at, created_at, opciones)"
-            " VALUES (?,?,?,?,?,?,?,?)",
-            (title, description, hashtags, video_file, original_name, scheduled_at, _now(), opciones),
+            "INSERT INTO posts (title, description, hashtags, video_file, original_name, scheduled_at, created_at, opciones,"
+            " thumb_file) VALUES (?,?,?,?,?,?,?,?,?)",
+            (title, description, hashtags, video_file, original_name, scheduled_at, _now(), opciones, thumb_file),
         )
         post_id = cur.lastrowid
         c.executemany(
@@ -153,9 +156,9 @@ def retry(target_id):
 
 
 def delete_post(post_id):
-    """Borra la publicación. Devuelve el nombre del vídeo, None si no existe, o False si está subiendo."""
+    """Borra la publicación. Devuelve sus archivos [vídeo, miniatura?], None si no existe, o False si está subiendo."""
     with tx() as c:
-        row = c.execute("SELECT video_file FROM posts WHERE id=?", (post_id,)).fetchone()
+        row = c.execute("SELECT video_file, thumb_file FROM posts WHERE id=?", (post_id,)).fetchone()
         if not row:
             return None
         busy = c.execute(
@@ -164,4 +167,4 @@ def delete_post(post_id):
         if busy:
             return False
         c.execute("DELETE FROM posts WHERE id=?", (post_id,))
-        return row["video_file"]
+        return [f for f in (row["video_file"], row["thumb_file"]) if f]

@@ -90,6 +90,13 @@ input:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 
 .drop-text strong { color: var(--text); }
 .drop video { max-height: 260px; max-width: 100%; border-radius: 10px; background: #000; }
 .file-name { font-size: 12px; color: var(--muted); word-break: break-all; }
+.drop.thumb-drop { min-height: 96px; }
+.drop img { max-height: 160px; max-width: 100%; border-radius: 8px; }
+.bulk-table .c-thumb { min-width: 90px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.bulk-table .c-thumb select { font: inherit; font-size: 12px; max-width: 150px; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 3px; }
+.drive-thumb { width: 48px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; vertical-align: middle; }
+.drive-list .sub { font-weight: 600; }
+.bulk-table .c-thumb img { display: block; width: 80px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; margin-bottom: 2px; }
 
 fieldset { border: 0; padding: 0; margin: 0; }
 legend { font-weight: 600; font-size: 13px; margin-bottom: 6px; padding: 0; }

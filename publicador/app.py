@@ -14,7 +14,7 @@ import uuid
 import webbrowser
 from datetime import datetime, timedelta
 
-from flask import Flask, Response, jsonify, redirect, render_template, request, send_from_directory, session
+from flask import Flask, Response, jsonify, redirect, render_template, request, send_file, send_from_directory, session
 from werkzeug.utils import secure_filename
 
 import acceso
@@ -30,6 +30,8 @@ from publishers.meta import MetaError, fb_list_pages
 PORT = int(os.environ.get("PUBLICADOR_PORT", "5050"))
 VIDEOS_DIR = db.DATA_DIR / "videos"
 DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
+THUMB_EXT = (".jpg", ".jpeg", ".png")
+THUMB_MAX = 2 * 1024**2  # límite de YouTube para miniaturas
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024**3  # 4 GB
@@ -222,6 +224,31 @@ def crear():
     if opt_error:
         return jsonify(error=opt_error), 400
 
+    # Miniatura (solo la usa YouTube): archivo subido o imagen del Drive de la laptop.
+    thumb = request.files.get("thumbnail")
+    drive_thumb = request.form.get("drive_thumb", "").strip()
+    thumb_source = None
+    wants_thumb = any(k == "youtube" for k, _ in platforms)
+    if wants_thumb and drive_thumb:
+        try:
+            thumb_source = drive.image_file(drive_thumb)
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
+        thumb_name, thumb_size = thumb_source.name, thumb_source.stat().st_size
+    elif wants_thumb and thumb and thumb.filename:
+        thumb_name = thumb.filename
+        thumb.stream.seek(0, os.SEEK_END)
+        thumb_size = thumb.stream.tell()
+        thumb.stream.seek(0)
+    else:
+        thumb_name = None
+    if thumb_name:
+        if not thumb_name.lower().endswith(THUMB_EXT):
+            return jsonify(error=f"La miniatura «{thumb_name}» debe ser JPG o PNG."), 400
+        if thumb_size > THUMB_MAX:
+            return jsonify(error=f"La miniatura «{thumb_name}» pesa {thumb_size / 1048576:.2f} MB; "
+                                 "YouTube admite como máximo 2 MB."), 400
+
     VIDEOS_DIR.mkdir(parents=True, exist_ok=True)
     original = source.name if source else video.filename
     safe = secure_filename(original) or "video.mp4"
@@ -236,7 +263,21 @@ def crear():
     else:
         video.save(VIDEOS_DIR / stored)
 
-    post_id = db.create_post(title, description, hashtags, stored, original, scheduled_at, platforms, opciones)
+    thumb_stored = None
+    if thumb_name:
+        thumb_stored = f"{stored.rsplit('.', 1)[0]}_miniatura.{thumb_name.rsplit('.', 1)[-1].lower()}"
+        try:
+            if thumb_source:
+                shutil.copyfile(thumb_source, VIDEOS_DIR / thumb_stored)
+            else:
+                thumb.save(VIDEOS_DIR / thumb_stored)
+        except OSError as e:
+            for f in (stored, thumb_stored):
+                (VIDEOS_DIR / f).unlink(missing_ok=True)
+            return jsonify(error=f"No se pudo guardar la miniatura «{thumb_name}»: {e}"), 400
+
+    post_id = db.create_post(title, description, hashtags, stored, original, scheduled_at, platforms, opciones,
+                             thumb_stored)
     return jsonify(id=post_id), 201
 
 
@@ -254,10 +295,11 @@ def borrar(post_id):
         return jsonify(error="No existe."), 404
     if result is False:
         return jsonify(error="Se está publicando ahora mismo; espera a que termine."), 409
-    try:
-        (VIDEOS_DIR / result).unlink(missing_ok=True)
-    except OSError:
-        pass
+    for name in result:
+        try:
+            (VIDEOS_DIR / name).unlink(missing_ok=True)
+        except OSError:
+            pass
     return jsonify(ok=True)
 
 
@@ -475,6 +517,15 @@ def ver_drive():
         return jsonify(error=f"No se pudo abrir la carpeta: {e}"), 400
 
 
+@app.get("/api/drive/imagen")
+def ver_imagen_drive():
+    """Vista previa de una miniatura guardada en Google Drive."""
+    try:
+        return send_file(drive.image_file(request.args.get("path", "")))
+    except ValueError as e:
+        return jsonify(error=str(e)), 404
+
+
 @app.post("/api/hoja-enlace")
 def leer_hoja_enlace():
     url = str((request.get_json(silent=True) or {}).get("url", "")).strip()
@@ -529,6 +580,8 @@ def worker():
                 time.sleep(3)
                 continue
             job["video_path"] = str(VIDEOS_DIR / job["video_file"])
+            if job.get("thumb_file") and (VIDEOS_DIR / job["thumb_file"]).is_file():
+                job["thumb_path"] = str(VIDEOS_DIR / job["thumb_file"])
             publisher = PUBLISHERS.get(job["platform"])
             job["schedule_at"] = None
             job["notes"] = []  # cada red puede anotar aquí lo que tuvo que hacer

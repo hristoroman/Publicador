@@ -2,13 +2,14 @@
 
 El Publicador lee los archivos directamente en la laptop, así que desde el celular no hay que
 descargar ni subir nada. Solo se puede navegar dentro de la unidad de Drive y solo se listan
-carpetas y vídeos.
+carpetas, vídeos e imágenes (miniaturas).
 """
 import os
 import string
 from pathlib import Path
 
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv"}
+IMAGE_EXT = {".jpg", ".jpeg", ".png"}  # miniaturas de YouTube
 MY_DRIVE_NAMES = ("Mi unidad", "My Drive")
 
 
@@ -47,7 +48,7 @@ def listing(rel):
     path = resolve(rel)
     if not path.is_dir():
         raise ValueError("Esa carpeta no existe.")
-    folders, videos = [], []
+    folders, videos, images = [], [], []
     for entry in sorted(path.iterdir(), key=lambda p: p.name.lower()):
         if entry.name.startswith((".", "$")) or entry.name == "desktop.ini":
             continue
@@ -56,14 +57,23 @@ def listing(rel):
                 folders.append(entry.name)
             elif entry.suffix.lower() in VIDEO_EXT:
                 videos.append({"name": entry.name, "size": entry.stat().st_size})
+            elif entry.suffix.lower() in IMAGE_EXT:
+                images.append({"name": entry.name, "size": entry.stat().st_size})
         except OSError:
             continue
     rel_clean = "/".join(p for p in str(rel or "").replace("\\", "/").split("/") if p)
-    return {"path": rel_clean, "folders": folders, "videos": videos}
+    return {"path": rel_clean, "folders": folders, "videos": videos, "images": images}
 
 
 def video_file(rel):
     path = resolve(rel)
     if not path.is_file() or path.suffix.lower() not in VIDEO_EXT:
         raise ValueError(f"No encuentro el vídeo «{Path(rel).name}» en Drive.")
+    return path
+
+
+def image_file(rel):
+    path = resolve(rel)
+    if not path.is_file() or path.suffix.lower() not in IMAGE_EXT:
+        raise ValueError(f"No encuentro la miniatura «{Path(rel).name}» en Drive.")
     return path
