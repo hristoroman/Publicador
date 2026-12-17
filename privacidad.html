@@ -20,11 +20,12 @@
   <main>
     <p><a href="./">← Publicador</a></p>
     <h1>Política de privacidad</h1>
-    <p class="date">Última actualización: 21 de noviembre de 2026</p>
+    <p class="date">Última actualización: 17 de diciembre de 2026</p>
 
-    <p>Publicador es una herramienta de uso personal del Dr. Hristo Román que se ejecuta únicamente en su propio
+    <p>Publicador es una herramienta de uso personal del Dr. Hristo Román que se ejecuta en su propio
       ordenador. Sirve para publicar sus propios vídeos en sus propias cuentas de YouTube, Facebook, Instagram,
-      Threads y TikTok.</p>
+      Threads y TikTok. De forma opcional, usa un pequeño servicio en la cuenta de Cloudflare del propio autor
+      para publicar a la hora programada aunque el ordenador esté apagado.</p>
 
     <h2>Qué datos usa</h2>
     <ul>
@@ -41,9 +42,15 @@
 
     <h2>Dónde se guardan</h2>
     <ul>
-      <li>Todo se guarda localmente en el ordenador del autor. No hay servidores propios ni bases de datos en internet.</li>
+      <li>Todo se guarda localmente en el ordenador del autor, salvo lo indicado en el punto siguiente.</li>
+      <li>Publicación programada en la nube (opcional): para las publicaciones programadas de Instagram, una copia del
+        vídeo, su texto y la hora de publicación se guardan temporalmente en la cuenta de Cloudflare del autor
+        (almacenamiento R2 y base de datos D1), junto con el permiso de acceso de Instagram, que se guarda cifrado.
+        El vídeo se borra automáticamente al publicarse o cancelarse, y como máximo 3 días después de la hora programada.
+        Los enlaces al vídeo son privados, van firmados y caducan a las pocas horas.</li>
       <li>Los datos solo se envían a las plataformas oficiales (Google/YouTube, Meta, TikTok) a través de sus APIs
-        oficiales, en el momento de publicar.</li>
+        oficiales, en el momento de publicar, y, si se usa la publicación en la nube, a Cloudflare, que actúa solo
+        como proveedor de alojamiento.</li>
     </ul>
 
     <h2>Datos de Google / YouTube</h2>
@@ -55,7 +62,7 @@
 
     <h2>Cómo revocar el acceso</h2>
     <ul>
-      <li>En Publicador: Conexiones → Desconectar.</li>
+      <li>En Publicador: Conexiones → Desconectar. Al desconectar Instagram también se borra su permiso de la nube.</li>
       <li>En Google: <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</li>
       <li>En Meta: Configuración → Integraciones comerciales.</li>
       <li>En TikTok: Ajustes y privacidad → Seguridad → Apps y servicios.</li>
