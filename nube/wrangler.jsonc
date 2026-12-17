@@ -1,0 +1,20 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "publicador-nube",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-29",
+  // Subdominio propio: lo usa la laptop (API) y lo usan Instagram/TikTok para descargar los vídeos.
+  "routes": [{ "pattern": "publicador.drhristoroman.com", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["* * * * *"] },
+  "r2_buckets": [{ "binding": "VIDEOS", "bucket_name": "publicador-videos" }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "publicador", "database_id": "4571d549-8e5b-4459-9dec-de8f88413007" }
+  ],
+  "vars": {
+    "ORIGEN": "https://publicador.drhristoroman.com",
+    "SIMULACION": "0",
+    "TOPE_BYTES": "8000000000"
+  }
+}

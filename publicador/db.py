@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS targets (
     id         INTEGER PRIMARY KEY,
     post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
     platform   TEXT NOT NULL,
-    status     TEXT NOT NULL,        -- pendiente | publicando | programado (en la red) | publicado | error
+    status     TEXT NOT NULL,        -- pendiente | publicando | programado (en la red) | en_nube | publicado | error
     url        TEXT,
     error      TEXT,
     simulated  INTEGER NOT NULL DEFAULT 0,
@@ -136,6 +136,20 @@ def claim_next(now, native=(), native_from=None, native_to=None):
             return None
         c.execute("UPDATE targets SET status='publicando', updated_at=? WHERE id=?", (_now(), row["target_id"]))
         return dict(row)
+
+
+def targets_with_status(status, platform=None):
+    sql, params = "SELECT * FROM targets WHERE status = ?", [status]
+    if platform:
+        sql += " AND platform = ?"
+        params.append(platform)
+    with tx() as c:
+        return [dict(r) for r in c.execute(sql, params)]
+
+
+def targets_of_post(post_id):
+    with tx() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM targets WHERE post_id = ?", (post_id,))]
 
 
 def finish(target_id, status, url=None, error=None, simulated=False, notes=None):

@@ -123,6 +123,8 @@
             <div class="drop-text"><strong id="bulkVideosText">Arrastra aquí todos los vídeos</strong><span>o haz clic para elegirlos</span></div>
           </label>
           <small class="hint">Miniaturas de YouTube (opcional): añade junto a los vídeos imágenes JPG o PNG con el mismo nombre (<code>receta.jpg</code> para <code>receta.mp4</code>), o indícalas en la columna «miniatura» de la hoja.</small>
+          <input type="file" id="localFolder" webkitdirectory multiple hidden>
+          <button type="button" class="ghost drive-btn" id="openLocal">📁 Elegir carpeta del ordenador</button>
           <button type="button" class="ghost drive-btn" id="openDrive" hidden>📁 Elegir carpeta de Google Drive</button>
         </div>
         <div class="step">

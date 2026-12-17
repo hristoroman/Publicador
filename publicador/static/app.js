@@ -9,7 +9,7 @@ window.fetch = async (...args) => {
 };
 const STATUS_LABEL = {
   pendiente: "Pendiente", programado: "Programado (laptop)", programado_red: "Programado en la red ✓",
-  publicando: "Publicando…",
+  publicando: "Publicando…", en_nube: "En la nube ☁", nube_publicando: "Publicando desde la nube…",
   publicado: "Publicado", error: "Error",
 };
 
@@ -399,6 +399,7 @@ function postInfoHtml(post, now) {
     let status = t.status;
     if (t.status === "pendiente" && scheduled) status = "programado";      // espera a que la laptop lo publique
     if (t.status === "programado") status = scheduled ? "programado_red" : "publicado"; // la red lo publica sola
+    if (t.status === "en_nube" && !scheduled) status = "nube_publicando";               // ya es la hora: la nube trabaja
     let extra = "";
     if (status === "publicado" && t.url) {
       extra = `<a href="${esc(t.url)}" target="_blank" rel="noopener">Ver ↗</a>${t.simulated ? '<span class="sim">(simulado)</span>' : ""}`;
@@ -494,7 +495,7 @@ $("history").addEventListener("click", async (e) => {
     await fetch(`/api/destinos/${retry.dataset.retry}/reintentar`, { method: "POST" });
     refreshHistory();
   }
-  if (del && confirm("¿Borrar esta publicación y su vídeo de la app?\n\nNo se borra de las redes donde ya se publicó, ni se cancela en las redes donde ya quedó «Programado en la red» (eso se cancela desde Meta Business Suite).")) {
+  if (del && confirm("¿Borrar esta publicación y su vídeo de la app?\n\nLo que está «En la nube» se cancela. No se borra de las redes donde ya se publicó, ni se cancela en las redes donde ya quedó «Programado en la red» (eso se cancela desde Meta Business Suite o YouTube Studio).")) {
     const res = await fetch(`/api/publicaciones/${del.dataset.delete}`, { method: "DELETE" });
     if (!res.ok) alert((await res.json()).error);
     refreshHistory();
@@ -577,6 +578,7 @@ async function renderConnections() {
       <p class="msg" id="ttMsg"></p>`;
   }
   html += `</section>`;
+  html += nubeHtml(c.nube, ig);
   const acc = await (await fetch("/api/acceso")).json();
   html += `<section class="conn">
     <div class="conn-head"><span>📱</span><strong>Acceso desde el celular</strong>
@@ -594,7 +596,89 @@ async function renderConnections() {
     <div class="conn-head"><span class="dot ${key}"></span><strong>${name}</strong>
     <span class="badge pendiente">${phase}</span></div></section>`).join("");
   $("connBody").innerHTML = html;
+  nubeSalud();
 }
+
+// ---------- Nube (Cloudflare): Instagram se publica aunque la laptop esté apagada ----------
+let nubeEditar = false;
+
+function nubeHtml(n, ig) {
+  let html = `<section class="conn">
+    <div class="conn-head"><span>☁</span><strong>Nube · publicar con la laptop apagada</strong>
+      <span class="badge ${n.configurada ? "publicado" : "pendiente"}">${n.configurada ? "Configurada" : "Sin configurar"}</span></div>`;
+  if (!n.configurada || nubeEditar) {
+    html += `<p class="help">Instagram no permite programar: sin la nube, lo publica esta laptop a la hora y tiene que estar encendida.
+        Con tu Worker de Cloudflare (carpeta <code>nube/</code> del proyecto) lo publica la nube.</p>
+      <label class="field"><span>Dirección de la nube</span><input id="nubeUrl" autocomplete="off" placeholder="https://publicador.tudominio.com" value="${esc(n.url || "")}"></label>
+      <label class="field"><span>Clave de la nube</span><input id="nubeClave" type="password" autocomplete="off" ${n.configurada ? 'placeholder="(guardada; déjalo vacío para no cambiarla)"' : ""}></label>
+      <div><button type="button" id="nubeGuardar">Guardar y probar</button>
+        ${nubeEditar ? '<button type="button" class="ghost" id="nubeCancelar">Cancelar</button>' : ""}</div>
+      <p class="msg" id="nubeMsg"></p></section>`;
+    return html;
+  }
+  const on = n.redes.includes("instagram");
+  html += `<p>Dirección: <strong>${esc(n.url)}</strong></p>
+    <p class="help" id="nubeSalud">Comprobando la nube…</p>
+    <label class="platform"><input type="checkbox" id="nubeInstagram" ${on ? "checked" : ""} ${ig.connected ? "" : "disabled"}>
+      <span>Instagram: las publicaciones programadas (con 20 min o más de antelación) se envían a la nube</span></label>
+    ${ig.connected ? "" : '<p class="help">Conecta primero Instagram (con tu Página de Facebook).</p>'}
+    <p class="help">TikTok: se podrá activar cuando TikTok apruebe tu app (ahora solo publica en privado o como borrador).
+      YouTube y Facebook no la necesitan: ya guardan la programación en sus servidores.</p>
+    <div><button type="button" class="ghost" id="nubeEditar">Cambiar dirección o clave</button></div>
+    <p class="msg" id="nubeMsg"></p></section>`;
+  return html;
+}
+
+async function nubeSalud() {
+  const el = $("nubeSalud");
+  if (!el) return;
+  const res = await fetch("/api/conexiones/nube/salud");
+  const d = await res.json();
+  if (!$("nubeSalud")) return;
+  if (!res.ok) { el.textContent = `⚠ ${d.error}`; el.className = "msg err"; return; }
+  const gb = (b) => (b / 1e9).toFixed(2).replace(".", ",");
+  el.textContent = `✓ Conectada · ${gb(d.usado)} GB de ${gb(d.tope)} GB usados`
+    + (d.simulacion ? " · MODO SIMULACIÓN (no publica de verdad)" : "")
+    + (d.cuentas.length ? ` · cuentas en la nube: ${d.cuentas.join(", ")}` : "");
+  el.className = "help";
+}
+
+$("connBody").addEventListener("click", async (e) => {
+  const msg = (t, k = "") => { const m = $("nubeMsg"); if (m) { m.textContent = t; m.className = `msg ${k}`; } };
+  if (e.target.id === "nubeEditar") { nubeEditar = true; await renderConnections(); }
+  if (e.target.id === "nubeCancelar") { nubeEditar = false; await renderConnections(); }
+  if (e.target.id === "nubeGuardar") {
+    e.target.disabled = true;
+    msg("Probando la conexión con la nube…");
+    const res = await fetch("/api/conexiones/nube", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: $("nubeUrl").value, clave: $("nubeClave").value }),
+    });
+    const d = await res.json();
+    e.target.disabled = false;
+    if (!res.ok) return msg(d.error, "err");
+    nubeEditar = false;
+    await renderConnections();
+  }
+});
+
+$("connBody").addEventListener("change", async (e) => {
+  if (e.target.id !== "nubeInstagram") return;
+  const box = e.target;
+  box.disabled = true;
+  const m = $("nubeMsg");
+  m.textContent = box.checked ? "Enviando la conexión de Instagram a la nube (va cifrada)…" : "Quitando Instagram de la nube…";
+  m.className = "msg";
+  const res = await fetch("/api/conexiones/nube/instagram", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ activar: box.checked }),
+  });
+  const d = await res.json();
+  box.disabled = false;
+  if (!res.ok) { box.checked = !box.checked; m.textContent = d.error; m.className = "msg err"; return; }
+  m.textContent = box.checked ? "Listo: Instagram se publicará desde la nube." : "Instagram vuelve a publicarse desde la laptop.";
+  m.className = "msg ok";
+  nubeSalud();
+});
 
 function connMsg(text, kind = "") { const el = $("fbMsg"); if (el) { el.textContent = text; el.className = `msg ${kind}`; } }
 
@@ -622,6 +706,7 @@ $("connBody").addEventListener("click", async (e) => {
     const data = await res.json();
     if (!res.ok) return connMsg(data.error, "err");
     fbReconnect = false;
+    if (data.aviso) alert(data.aviso);
     await renderConnections();
     loadPlatforms();
   }
@@ -755,6 +840,22 @@ $("bulkPlatforms").addEventListener("change", () => {
   if (bulkRows.length) renderBulkTable();
 });
 $("bulkTimes").addEventListener("change", () => store.set("horasMasiva", $("bulkTimes").value));
+
+// ---------- Carpeta entera del ordenador ----------
+// Como con Drive: se toman todos los vídeos e imágenes de la carpeta (no los de sus subcarpetas).
+// El navegador pide confirmar la subida de los archivos; los móviles no permiten elegir carpetas.
+const isVideo = (f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(f.name);
+if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || !("webkitdirectory" in $("localFolder"))) $("openLocal").hidden = true;
+$("openLocal").addEventListener("click", () => $("localFolder").click());
+$("localFolder").addEventListener("change", () => {
+  const files = [...$("localFolder").files].filter((f) => (f.webkitRelativePath || f.name).split("/").length <= 2);
+  const folder = (files[0]?.webkitRelativePath || "").split("/")[0] || "Carpeta";
+  const videos = files.filter(isVideo);
+  $("localFolder").value = "";
+  if (!videos.length) return bulkMsg(`La carpeta «${folder}» no tiene vídeos (las subcarpetas no se miran).`, "err");
+  bulkMsg("");
+  setBulkVideos(videos, `📁 ${folder}`, files.filter(isImage));
+});
 
 // ---------- Vídeos desde Google Drive (leídos en la laptop) ----------
 let drivePath = "";

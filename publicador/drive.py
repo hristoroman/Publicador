@@ -1,9 +1,14 @@
-"""Vídeos desde Google Drive para escritorio (la unidad de Drive en la laptop, p. ej. G:).
+"""Vídeos desde Google Drive para escritorio (la unidad de Drive en la laptop, p. ej. G:)
+y desde carpetas locales de la laptop que tú elijas.
 
 El Publicador lee los archivos directamente en la laptop, así que desde el celular no hay que
-descargar ni subir nada. Solo se puede navegar dentro de la unidad de Drive y solo se listan
-carpetas, vídeos e imágenes (miniaturas).
+descargar ni subir nada. Solo se puede navegar dentro de la unidad de Drive y de esas carpetas
+locales, y solo se listan carpetas, vídeos e imágenes (miniaturas).
+
+Carpetas locales: data/carpetas.json, p. ej. {"Videos PC": "C:\\\\Users\\\\yo\\\\Videos"}.
+Aparecen en la raíz del explorador junto a las carpetas de Drive.
 """
+import json
 import os
 import string
 from pathlib import Path
@@ -11,6 +16,22 @@ from pathlib import Path
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png"}  # miniaturas de YouTube
 MY_DRIVE_NAMES = ("Mi unidad", "My Drive")
+DATA_DIR = Path(os.environ.get("PUBLICADOR_DATA") or Path(__file__).parent / "data")
+
+
+def local_folders():
+    """{nombre visible: Path} de data/carpetas.json (solo las que existen)."""
+    try:
+        conf = json.loads((DATA_DIR / "carpetas.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(conf, dict):
+        return {}
+    return {str(k): Path(v) for k, v in conf.items() if isinstance(v, str) and Path(v).is_dir()}
+
+
+def available():
+    return root() is not None or bool(local_folders())
 
 
 def root():
@@ -29,13 +50,17 @@ def root():
 
 
 def resolve(rel):
-    """Ruta relativa ('Mi unidad/ASMR/lote') -> ruta real, sin salir de la unidad de Drive."""
-    base = root()
-    if base is None:
-        raise ValueError("No encuentro Google Drive para escritorio en esta laptop.")
+    """Ruta relativa ('Mi unidad/ASMR/lote' o '<carpeta local>/lote') -> ruta real, sin salir de su raíz."""
     parts = [p for p in str(rel or "").replace("\\", "/").split("/") if p not in ("", ".")]
     if ".." in parts:
         raise ValueError("Ruta no válida.")
+    locales = local_folders()
+    if parts and parts[0] in locales:
+        base, parts = locales[parts[0]], parts[1:]
+    else:
+        base = root()
+        if base is None:
+            raise ValueError("No encuentro Google Drive para escritorio en esta laptop.")
     path = base.joinpath(*parts)
     try:
         path.resolve().relative_to(base.resolve())
@@ -45,10 +70,15 @@ def resolve(rel):
 
 
 def listing(rel):
+    at_root = not [p for p in str(rel or "").replace("\\", "/").split("/") if p not in ("", ".")]
+    folders, videos, images = [], [], []
+    if at_root:
+        folders.extend(local_folders())  # carpetas locales primero, luego las de Drive
+        if root() is None:
+            return {"path": "", "folders": folders, "videos": [], "images": []}
     path = resolve(rel)
     if not path.is_dir():
         raise ValueError("Esa carpeta no existe.")
-    folders, videos, images = [], [], []
     for entry in sorted(path.iterdir(), key=lambda p: p.name.lower()):
         if entry.name.startswith((".", "$")) or entry.name == "desktop.ini":
             continue

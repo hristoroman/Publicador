@@ -13,6 +13,7 @@ import traceback
 import uuid
 import webbrowser
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, send_file, send_from_directory, session
 from werkzeug.utils import secure_filename
@@ -22,10 +23,12 @@ import conexiones
 import db
 import drive
 import hoja
+import nube
 from publishers import PUBLISHERS
 from publishers import tiktok as tt
 from publishers import youtube as yt
-from publishers.meta import MetaError, fb_list_pages
+from publishers.base import caption
+from publishers.meta import MetaError, fb_list_pages, to_instagram_format
 
 PORT = int(os.environ.get("PUBLICADOR_PORT", "5050"))
 VIDEOS_DIR = db.DATA_DIR / "videos"
@@ -290,6 +293,14 @@ def reintentar(target_id):
 
 @app.delete("/api/publicaciones/<int:post_id>")
 def borrar(post_id):
+    # Lo que está esperando en la nube se cancela antes; si no se puede, no se borra (se publicaría igual).
+    for t in db.targets_of_post(post_id):
+        if t["status"] == "en_nube":
+            try:
+                nube.cancelar(t["id"])
+            except nube.NubeError as e:
+                return jsonify(error=f"No se pudo cancelar en la nube, así que no se borró: {e}"), 502
+            db.finish(t["id"], "error", error="Cancelado en la nube")
     result = db.delete_post(post_id)
     if result is None:
         return jsonify(error="No existe."), 404
@@ -321,7 +332,64 @@ def ver_conexiones():
         instagram={"connected": bool(ig.get("ig_id")), "username": ig.get("username")},
         youtube={"connected": bool(ytc["accounts"]), "has_client": bool(ytc.get("client_id")),
                  "accounts": [{"id": a["channel_id"], "title": a["channel_title"]} for a in ytc["accounts"]]},
+        nube={"configurada": nube.configurada(), "url": nube.config().get("url"),
+              "redes": nube.config().get("redes") or [], "posibles": list(nube.REDES_POSIBLES)},
     )
+
+
+# ---------- Nube (Cloudflare): publicar Instagram con la laptop apagada ----------
+def _instagram_para_nube():
+    ig = conexiones.get("instagram")
+    return {"ig_id": ig["ig_id"], "token": ig["token"], "username": ig.get("username")}
+
+
+@app.post("/api/conexiones/nube")
+def configurar_nube():
+    body = request.get_json(silent=True) or {}
+    url = str(body.get("url", "")).strip().rstrip("/")
+    clave = str(body.get("clave", "")).strip()
+    if not url.startswith("https://"):
+        return jsonify(error="La dirección debe empezar por https://"), 400
+    if not clave and not nube.config().get("clave"):
+        return jsonify(error="Falta la clave."), 400
+    previo = nube.config()
+    nube.guardar({"url": url, **({"clave": clave} if clave else {})})
+    try:
+        return jsonify(nube.salud())
+    except nube.NubeError as e:
+        nube.guardar({"url": previo.get("url"), "clave": previo.get("clave")})
+        return jsonify(error=str(e)), 400
+
+
+@app.get("/api/conexiones/nube/salud")
+def salud_nube():
+    try:
+        return jsonify(nube.salud())
+    except nube.NubeError as e:
+        return jsonify(error=str(e)), 502
+
+
+@app.post("/api/conexiones/nube/<red>")
+def activar_red_nube(red):
+    if red not in nube.REDES_POSIBLES:
+        return jsonify(error="Esa red todavía no se puede publicar desde la nube."), 400
+    activar = bool((request.get_json(silent=True) or {}).get("activar"))
+    redes = [r for r in (nube.config().get("redes") or []) if r != red]
+    try:
+        if activar:
+            if not PUBLISHERS[red].is_connected():
+                return jsonify(error="Primero conecta Instagram en el Publicador."), 400
+            nube.enviar_token(red, _instagram_para_nube())
+            redes.append(red)
+        else:
+            if db.targets_with_status("en_nube", red):
+                return jsonify(error="Hay publicaciones de esta red esperando en la nube. "
+                                     "Espera a que se publiquen o bórralas antes de desactivarla."), 409
+            nube.borrar_token(red)
+    except nube.NubeError as e:
+        return jsonify(error=str(e)), 502
+    nube.guardar({"redes": redes})
+    return jsonify(ok=True, redes=redes)
 
 
 # ---------- YouTube (OAuth de Google) ----------
@@ -473,7 +541,13 @@ def conectar_facebook():
         conexiones.put("instagram", {"ig_id": ig["id"], "username": ig.get("username"),
                                      "page_id": page["id"], "token": page["access_token"]})
     _pending_fb.clear()
-    return jsonify(ok=True, instagram=ig.get("username"))
+    aviso = None
+    if ig.get("id") and nube.activa("instagram"):  # la nube también necesita el permiso nuevo
+        try:
+            nube.enviar_token("instagram", _instagram_para_nube())
+        except nube.NubeError as e:
+            aviso = f"Instagram quedó conectado, pero no se pudo actualizar en la nube: {e}"
+    return jsonify(ok=True, instagram=ig.get("username"), aviso=aviso)
 
 
 @app.delete("/api/conexiones/<key>")
@@ -487,6 +561,12 @@ def desconectar(key):
         tt.disconnect()
     else:
         conexiones.remove(key)
+    if key in nube.REDES_POSIBLES and nube.activa(key):  # la nube deja de poder publicar en esa red
+        try:
+            nube.borrar_token(key)
+        except nube.NubeError:
+            pass
+        nube.guardar({"redes": [r for r in nube.config().get("redes", []) if r != key]})
     return jsonify(ok=True)
 
 
@@ -507,8 +587,8 @@ def leer_hoja():
 
 @app.get("/api/drive")
 def ver_drive():
-    if drive.root() is None:
-        return jsonify(error="No encuentro Google Drive para escritorio en esta laptop."), 404
+    if not drive.available():
+        return jsonify(error="No encuentro Google Drive para escritorio ni carpetas locales en esta laptop."), 404
     try:
         return jsonify(drive.listing(request.args.get("path", "")))
     except ValueError as e:
@@ -569,13 +649,31 @@ def _fmt(dt):
     return dt.strftime("%Y-%m-%dT%H:%M")
 
 
+def _a_la_nube(job):
+    """Entrega a la nube una publicación programada: allí se publica a su hora."""
+    path, convertido = job["video_path"], None
+    if job["platform"] == "instagram":
+        # La nube no puede convertir el vídeo si Instagram lo rechaza: se convierte antes, aquí.
+        convertido = to_instagram_format(path)
+        if convertido:
+            path = convertido
+            job["notes"].append("Convertido a formato Instagram")
+    try:
+        nube.programar(job["target_id"], job["platform"], caption(job)[:2200], job["schedule_at"], path)
+    finally:
+        if convertido:
+            Path(convertido).unlink(missing_ok=True)
+    job["notes"].append("☁ En la nube: se publica a su hora aunque la laptop esté apagada")
+
+
 def worker():
     """Publica en segundo plano, una red cada vez."""
     while True:
         try:
             now = datetime.now()
             native = [k for k, p in PUBLISHERS.items() if p.native_schedule and p.is_connected()]
-            job = db.claim_next(_fmt(now), native, _fmt(now + NATIVE_MIN), _fmt(now + NATIVE_MAX))
+            cloud = [k for k in nube.REDES_POSIBLES if nube.activa(k) and PUBLISHERS[k].is_connected()]
+            job = db.claim_next(_fmt(now), native + cloud, _fmt(now + NATIVE_MIN), _fmt(now + NATIVE_MAX))
             if not job:
                 time.sleep(3)
                 continue
@@ -585,11 +683,19 @@ def worker():
             publisher = PUBLISHERS.get(job["platform"])
             job["schedule_at"] = None
             job["notes"] = []  # cada red puede anotar aquí lo que tuvo que hacer
-            if publisher and job["scheduled_at"] and job["scheduled_at"] > _fmt(now) and job["platform"] in native:
+            if (publisher and job["scheduled_at"] and job["scheduled_at"] > _fmt(now)
+                    and job["platform"] in native + cloud):
                 job["schedule_at"] = datetime.strptime(job["scheduled_at"], "%Y-%m-%dT%H:%M")
             try:
                 if publisher is None:
                     raise RuntimeError(f"Red desconocida: {job['platform']}")
+                if job["platform"] in cloud and job["schedule_at"]:
+                    try:
+                        _a_la_nube(job)
+                    except nube.NubeError as e:
+                        raise RuntimeError(f"No se pudo enviar a la nube: {e}. Pulsa Reintentar.")
+                    db.finish(job["target_id"], "en_nube", notes=" · ".join(job["notes"]))
+                    continue
                 url, simulated = publisher.run(job)
                 status = "programado" if job["schedule_at"] else "publicado"
                 db.finish(job["target_id"], status, url=url, simulated=simulated,
@@ -603,10 +709,35 @@ def worker():
             time.sleep(5)
 
 
+def sincronizar_nube():
+    """Trae de la nube el resultado de lo que publicó mientras la laptop estaba apagada."""
+    while True:
+        try:
+            esperando = db.targets_with_status("en_nube")
+            if esperando and nube.configurada():
+                remotos = nube.estados([t["id"] for t in esperando])
+                for t in esperando:
+                    r = remotos.get(t["id"])
+                    if r is None:
+                        db.finish(t["id"], "error", error="La nube ya no tiene esta publicación. Pulsa Reintentar.",
+                                  notes=t["notes"])
+                    elif r["estado"] == "publicado":
+                        db.finish(t["id"], "publicado", url=r["enlace"], simulated=bool(r["simulado"]),
+                                  notes=" · ".join(n for n in (t["notes"], r["notas"]) if n))
+                    elif r["estado"] in ("error", "cancelado"):
+                        db.finish(t["id"], "error", error=f"Nube: {r['error'] or r['estado']}", notes=t["notes"])
+        except nube.NubeError:
+            pass  # sin internet: se vuelve a mirar más tarde
+        except Exception:
+            traceback.print_exc()
+        time.sleep(60)
+
+
 if __name__ == "__main__":
     db.init()
     if not os.environ.get("PUBLICADOR_NO_WORKER"):  # para pruebas: no publica nada
         threading.Thread(target=worker, daemon=True).start()
+        threading.Thread(target=sincronizar_nube, daemon=True).start()
     url = f"http://127.0.0.1:{PORT}"
     print(f"\n  Publicador abierto en {url}")
     lan = [f"http://{ip}:{PORT}" for ip in acceso.lan_addresses()]

@@ -42,7 +42,8 @@ channel. Publicador takes the opposite approach:
 
 - **One form, five networks** — title, description and hashtags are adapted to each network's caption limit.
 - **Scheduling** — pick a date and time. YouTube and Facebook store the schedule on their own servers (your laptop
-  can be off); the other networks are published by your laptop at the chosen time.
+  can be off); the other networks are published by your laptop at the chosen time — or, for Instagram, by your own
+  free Cloudflare Worker (see **Publishing with the laptop off**).
 - **Bulk upload** — select many videos plus an Excel/CSV sheet (or a public Google Sheets link) with titles,
   descriptions and dates. Rows are matched to files by name; empty dates are spread automatically over your
   posting slots without colliding with posts already scheduled.
@@ -135,6 +136,30 @@ Every network starts in simulation mode, so you can skip any platform you do not
 | `PUBLICADOR_DRIVE` | auto-detected | Path to your Google Drive for desktop folder. |
 | `PUBLICADOR_NO_WORKER` | — | If set, the background publisher does not run (nothing is posted). |
 | `PUBLICADOR_NO_BROWSER` | — | If set, the browser is not opened on start. |
+
+**Local folders:** to also pick videos and thumbnails from folders on the laptop (outside Google Drive), create `publicador/data/carpetas.json` with `{"Display name": "C:\\path\\to\\folder"}`. Each one appears at the top level of the file browser, next to the Drive folders.
+
+## Publishing with the laptop off (optional, Cloudflare)
+
+Instagram and TikTok have no scheduling in their APIs, so normally your laptop must be on at the scheduled time.
+The [`nube/`](nube) folder contains a small **Cloudflare Worker** you deploy to **your own Cloudflare account**
+(free plan) that does it for you:
+
+- When you schedule an Instagram Reel 20+ minutes ahead, Publicador uploads the video to a **private R2 bucket**
+  and the post to a **D1** queue, and shows it as *En la nube ☁*.
+- A cron runs every minute. 10 minutes before the time it hands Instagram a **signed, expiring link** to the video
+  (`video_url`); at the time it publishes, then deletes the video.
+- Publicador syncs the result (link or error) when you open it again. Deleting a post also cancels it in the cloud.
+- Security: the laptop talks to the Worker with a shared secret key; network tokens are stored **AES-GCM encrypted**
+  in D1 and never returned; the bucket is never public. Turn on two-factor authentication in Cloudflare.
+- Cost: free tiers (Workers, Cron, D1, R2 10 GB). The Worker refuses uploads above 8 GB and cleans up leftovers daily.
+- TikTok will be added once the TikTok app passes TikTok's audit (unaudited apps can only post privately).
+
+Setup (from `nube/`, with Node.js): create the bucket (`wrangler r2 bucket create publicador-videos`) and the database
+(`wrangler d1 create publicador`, put its id in `wrangler.jsonc`, then `wrangler d1 execute publicador --remote --file=schema.sql`),
+set your domain in `wrangler.jsonc`, add the secrets `CLAVE`, `FIRMA` and `CIFRADO` with `wrangler secret put`,
+and `wrangler deploy`. Then in Publicador → *Conexiones* → *Nube*, enter the Worker URL and `CLAVE`, and tick Instagram.
+Start with `"SIMULACION": "1"` to test the whole flow without posting.
 
 ## How it works
 

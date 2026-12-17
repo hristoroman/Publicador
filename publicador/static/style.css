@@ -163,6 +163,8 @@ button.ghost:hover { color: var(--text); border-color: var(--muted); }
 .badge.programado { background: var(--warn-bg); color: var(--warn); }
 .badge.programado_red { background: var(--ok-bg); color: var(--ok); }
 .badge.publicando { background: var(--info-bg); color: var(--info); }
+.badge.en_nube { background: var(--ok-bg); color: var(--ok); }
+.badge.nube_publicando { background: var(--info-bg); color: var(--info); }
 .badge.publicado { background: var(--ok-bg); color: var(--ok); }
 .badge.error { background: var(--err-bg); color: var(--err); }
 .target a { color: var(--accent); }
